@@ -10,13 +10,15 @@ import net.irisshaders.iris.shaderpack.include.ShaderSourceMap;
 import net.irisshaders.iris.shaderpack.include.SourceLine;
 import org.anarres.cpp.Feature;
 import org.anarres.cpp.LexerException;
+import org.anarres.cpp.LexerSource;
 import org.anarres.cpp.Preprocessor;
-import org.anarres.cpp.StringLexerSource;
 import org.anarres.cpp.Token;
 
+import java.io.Reader;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.TreeMap;
 
 public class JcppProcessor {
@@ -87,7 +89,7 @@ public class JcppProcessor {
 		}
 
 		pp.setListener(listener);
-		pp.addInput(new StringLexerSource(source, true));
+		pp.addInput(new StringSourceLexer(source));
 		pp.addFeature(Feature.KEEPCOMMENTS);
 
 		SourceMappingWriter writer = new SourceMappingWriter(origins, source.length());
@@ -144,6 +146,52 @@ public class JcppProcessor {
 			hasher.putUnencodedChars(origin.path().getPathString()).putInt(origin.line());
 		}
 		return hasher.hash();
+	}
+
+	private static final class StringSourceLexer extends LexerSource {
+		private StringSourceLexer(String source) {
+			super(new StringSourceReader(source), true);
+		}
+
+		@Override
+		public String toString() {
+			return "string literal";
+		}
+	}
+
+	private static final class StringSourceReader extends Reader {
+		private final String source;
+		private int position;
+
+		private StringSourceReader(String source) {
+			// LexerSource reads one character at a time, so avoid StringReader's per-read synchronization.
+			this.source = source;
+		}
+
+		@Override
+		public int read() {
+			return position < source.length() ? source.charAt(position++) : -1;
+		}
+
+		@Override
+		public int read(char[] buffer, int offset, int length) {
+			Objects.checkFromIndexSize(offset, length, buffer.length);
+			if (length == 0) {
+				return 0;
+			}
+			if (position >= source.length()) {
+				return -1;
+			}
+
+			int copied = Math.min(length, source.length() - position);
+			source.getChars(position, position + copied, buffer, offset);
+			position += copied;
+			return copied;
+		}
+
+		@Override
+		public void close() {
+		}
 	}
 
 	private record CacheKey(HashCode sourceHash, HashCode originsHash, List<StringPair> environmentDefines) {
