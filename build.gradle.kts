@@ -17,7 +17,7 @@ val SODIUM_DEPENDENCY_NEO by extra { files(rootDir.resolve("custom_sodium/net.ca
 val PARCHMENT_VERSION by extra { null }
 
 // https://semver.org/
-val MOD_VERSION by extra { "1.10.6-vibris.2" }
+val MOD_VERSION by extra { "1.10.6-vibris.3" }
 
 allprojects {
     apply(plugin = "java")

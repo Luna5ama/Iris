@@ -15,6 +15,8 @@ import net.caffeinemc.mods.sodium.client.render.chunk.translucent_sorting.SortBe
 import net.caffeinemc.mods.sodium.client.render.viewport.Viewport;
 import net.caffeinemc.mods.sodium.client.util.FogParameters;
 import net.irisshaders.iris.mixinterface.ShadowRenderRegion;
+import net.irisshaders.iris.mixinterface.ShadowTerrainState;
+import net.irisshaders.iris.compat.sodium.ShadowTaskQueue;
 import net.irisshaders.iris.shadows.ShadowRenderingState;
 import net.minecraft.client.Camera;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -35,7 +37,7 @@ import java.util.EnumMap;
 import java.util.Map;
 
 @Mixin(RenderSectionManager.class)
-public abstract class MixinRenderSectionManagerShadow {
+public abstract class MixinRenderSectionManagerShadow implements ShadowTerrainState {
 	@Shadow(remap = false)
 	private @NotNull SortedRenderLists renderLists;
 	@Shadow(remap = false)
@@ -144,7 +146,27 @@ public abstract class MixinRenderSectionManagerShadow {
 
 	@Inject(method = "updateChunks", at = @At("HEAD"), cancellable = true, remap = false)
 	private void doNotUpdateDuringShadow(boolean updateImmediately, CallbackInfo ci) {
-		if (ShadowRenderingState.areShadowsCurrentlyBeingRendered()) ci.cancel();
+		if (ShadowRenderingState.areShadowsCurrentlyBeingRendered()) {
+			ci.cancel();
+			return;
+		}
+		// Shadow traversal discovers sections outside the regular occlusion graph. Shadow-pass
+		// updateChunks is intentionally suppressed, so the regular budgeted builder must own
+		// their submission. Keep the retained source queues until traversal replaces them:
+		// a regular traversal may replace taskLists before its upload budget drains.
+		for (TaskQueueType type : TaskQueueType.values()) {
+			ShadowTaskQueue.appendMissing(taskLists.get(type), shadowTaskLists.get(type),
+				section -> !section.isDisposed() && section.getPendingUpdate() != 0);
+		}
+	}
+
+	@Override
+	public int iris$getPendingShadowTerrainTasks() {
+		int count = 0;
+		for (var queue : shadowTaskLists.values()) for (var section : queue) {
+			if (!section.isDisposed() && section.getPendingUpdate() != 0) count++;
+		}
+		return count;
 	}
 
 	@Inject(method = "uploadChunks", at = @At("HEAD"), cancellable = true, remap = false)
